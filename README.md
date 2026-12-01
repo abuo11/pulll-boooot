@@ -28,3 +28,8 @@ Stack: aiogram 3 (webhook) · FastAPI · PostgreSQL (SQLAlchemy async + Alembic)
 - **Reyting** 🏆: oy bo'yicha top yutganlar va top takliflar; oyna ochilganda top-3 ga sovg'a balansga tushadi. Eslatma: oyna ochilishidan 1 soat oldin, ochilganda va yopilganda — foydalanuvchilarga bot orqali.
 - Aylantirish manbalari: vazifa, referal (1 ta faol do'st = 1 aylantirish), promokod. Kunlik bonus o'chirilgan.
 - Premium emoji: botdagi matn va tugmalarga avtomatik qo'llanadi (Telegram Premium egasi/Fragment username talab qilinishi mumkin; rad etilsa oddiy emoji ko'rinadi).
+
+## Isbot kanal + premium emoji
+- /admin → 🧾 Isbot kanal → kanalni ulang (@nom, t.me havolasi yoki yopiq kanal taklif havolasi). Botda va Mini Appda «🧾 Isbot kanal» tugmasi chiqadi. Bot kanalga hech narsa yozmaydi.
+- /admin → 🎨 Emoji → ➕ → premium emojilarni yuboring: ular botdagi xabar va tugmalarda ishlatiladi. Telegram bot uchun premium emojiga ruxsat bermasa, oddiy emoji ko'rinadi.
+- /admin javob bermasa: botga /id yuboring va chiqqan raqamni Render'dagi ADMIN_IDS ga yozing.

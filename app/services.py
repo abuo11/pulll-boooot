@@ -111,6 +111,30 @@ async def seed():
         except IntegrityError:
             await s.rollback()
     await emoji.load()
+    await load_proof()
+
+
+PROOF = {"url": ""}   # «Isbot kanal» tugmasi havolasi (bo'sh bo'lsa tugma ko'rinmaydi)
+
+
+async def load_proof():
+    async with SessionLocal() as s:
+        row = await s.get(Setting, "proof_url")
+    PROOF["url"] = row.value if row else ""
+
+
+async def set_proof(url: str):
+    async with SessionLocal() as s:
+        row = await s.get(Setting, "proof_url")
+        if url:
+            if row:
+                row.value = url
+            else:
+                s.add(Setting(key="proof_url", value=url))
+        elif row:
+            await s.delete(row)
+        await s.commit()
+    PROOF["url"] = url
 
 
 async def get_settings(s) -> dict:

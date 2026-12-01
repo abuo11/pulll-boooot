@@ -90,6 +90,7 @@ const VIEWS = {
         <small>Oyiga bir marta: ${m.window.start_text} — ${m.window.end_text}</small></div>
       <button class="btn gold" id="daily" ${m.settings.daily_spins > 0 ? '' : 'hidden'} ${m.settings.daily_available ? '' : 'disabled'}>${m.settings.daily_available ? `Kunlik bonusni olish (+${m.settings.daily_spins})` : 'Kunlik bonus bugun olingan'}</button>
       <div class="card"><b>🎟 Promokod</b><div class="row" style="margin-top:8px;gap:8px"><input id="pcode" placeholder="KOD" autocapitalize="characters"><button class="btn sm gold" id="pbtn">Qo'llash</button></div></div>
+      ${m.proof_url ? '<button class="btn" id="proof">🧾 Isbot kanal</button>' : ''}
       <button class="btn" data-go="wheel">G'ildirakni aylantirish</button>
       <button class="btn" data-go="tasks">Vazifalarni bajarish</button>`;
   },
@@ -155,6 +156,7 @@ const statusText = s => ({ pending: 'kutilmoqda', approved: 'tasdiqlandi', rejec
 
 const AFTER = {
   home(v) {
+    const pr = $('#proof', v); if (pr) pr.onclick = () => openLink(S.me.proof_url);
     $('#pbtn', v).onclick = async () => { try { const r = await api('/promo', 'POST', { code: $('#pcode', v).value }); haptic('success'); toast(r.kind === 'spins' ? `🎟 +${r.value} aylantirish!` : `💰 +${fmt(r.value)} so'm!`); go('home'); } catch (e) { haptic('error'); toast(e.message); } };
     const b = $('#daily', v); if (!b) return;
     b.onclick = async () => { b.disabled = true; try { const r = await api('/daily', 'POST'); haptic('success'); toast(`+${r.spins} aylantirish qo'shildi`); go('home'); } catch (e) { toast(e.message); } };

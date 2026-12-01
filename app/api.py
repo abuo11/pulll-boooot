@@ -9,7 +9,7 @@ from app.config import BOT_TOKEN
 from app.db import SessionLocal
 from app.models import SpinLog, Task, TaskDone, User, Withdrawal
 from app.security import validate_init_data
-from app.services import (Err, active_rewards, bind_device, rating, redeem_promo, claim_daily, complete_task, create_withdrawal,
+from app.services import (PROOF, Err, active_rewards, bind_device, rating, redeem_promo, claim_daily, complete_task, create_withdrawal,
                           get_or_create_user, get_settings, ref_counts, today, window_state)
 
 router = APIRouter(prefix="/api")
@@ -59,6 +59,7 @@ async def me(uid: int = Depends(auth)):
         "tasks_total": tasks_total or 0, "tasks_done": tasks_done or 0,
         "rewards": [{"id": r.id, "label": r.label, "amount": r.amount} for r in rewards],
         "window": window,
+        "proof_url": PROOF["url"],
         "link": link(uid),
     }
 

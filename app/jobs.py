@@ -18,8 +18,8 @@ log = logging.getLogger("jobs")
 
 
 def cont_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="💰 Pul ishlashni davom ettirish", web_app=WebAppInfo(url=WEBAPP_URL))]])
+    from app.handlers import open_kb
+    return open_kb()
 
 
 async def broadcast(text: str, ids=None, kb=True):

@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from aiogram.types import MenuButtonWebApp, Update, WebAppInfo
+from aiogram.types import BotCommand, BotCommandScopeChat, MenuButtonWebApp, Update, WebAppInfo
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app import admin, admin2, emoji, handlers, jobs
 from app.api import router as api_router
 from app.botapp import BOT_INFO, bot, dp
-from app.config import WEBAPP_URL, WEBHOOK_SECRET
+from app.config import ADMIN_IDS, WEBAPP_URL, WEBHOOK_SECRET
 from app.services import seed
 
 logging.basicConfig(level=logging.INFO)
@@ -34,6 +34,18 @@ async def lifespan(app: FastAPI):
     await bot.set_webhook(f"{WEBAPP_URL}/webhook", secret_token=WEBHOOK_SECRET,
                           allowed_updates=dp.resolve_used_update_types())
     await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="🎰 Omad", web_app=WebAppInfo(url=WEBAPP_URL)))
+    if not ADMIN_IDS:
+        logging.warning("ADMIN_IDS bo'sh — /admin hech kimga ishlamaydi")
+    try:
+        base = [BotCommand(command="start", description="Boshlash"),
+                BotCommand(command="promo", description="Promokod kiritish"),
+                BotCommand(command="id", description="Mening ID raqamim")]
+        await bot.set_my_commands(base)
+        for a in ADMIN_IDS:
+            await bot.set_my_commands(base + [BotCommand(command="admin", description="Admin panel")],
+                                      scope=BotCommandScopeChat(chat_id=a))
+    except Exception:  # noqa: BLE001
+        logging.exception("set_my_commands xatosi")
     yield
     job.cancel()
     await bot.session.close()
@@ -65,12 +77,17 @@ async def webhook(request: Request, x_telegram_bot_api_secret_token: str = Heade
 
 @dp.error()
 async def on_error(event):
-    """Kutilmagan xatolar adminlarga bot orqali yuboriladi."""
-    from app.config import ADMIN_IDS
+    """Kutilmagan xatolar adminlarga bot orqali yuboriladi (qaysi tugma/buyruq sabab bo'lgani bilan)."""
     logging.getLogger("bot").error("handler xatosi", exc_info=event.exception)
+    upd, where = event.update, ""
+    if upd.callback_query:
+        where = f"tugma: {upd.callback_query.data}"
+    elif upd.message:
+        where = f"xabar: {(upd.message.text or '')[:60]}"
+    body = (where + "\n" if where else "") + repr(event.exception)[:500]
     for a in ADMIN_IDS:
         try:
-            await bot.send_message(a, "❗️ <b>Bot xatosi</b>\n<code>" + repr(event.exception)[:500].replace("<", "&lt;") + "</code>")
+            await bot.send_message(a, "❗️ <b>Bot xatosi</b>\n<code>" + body.replace("&", "&amp;").replace("<", "&lt;") + "</code>")
         except Exception:  # noqa: BLE001
             pass
     return True

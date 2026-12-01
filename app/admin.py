@@ -56,8 +56,9 @@ async def show(ev, text, markup=None):
     if isinstance(ev, CallbackQuery):
         try:
             await ev.message.edit_text(text, reply_markup=markup)
-        except TelegramBadRequest:
-            pass
+        except TelegramBadRequest as e:
+            if "not modified" not in str(e):
+                await ev.message.answer(text, reply_markup=markup)
         await ev.answer()
     else:
         await ev.answer(text, reply_markup=markup)
@@ -70,6 +71,7 @@ def menu_kb():
         [btn("🤝 Referallar", "adm:refs"), btn("⚙️ Sozlamalar", "adm:settings")],
         [btn("💸 So'rovlar", "adm:wd"), btn("📢 Xabar", "adm:bc")],
         [btn("🎟 Promokodlar", "adm:promo"), btn("🎨 Emoji", "adm:emoji")],
+        [btn("🧾 Isbot kanal", "adm:proof")],
     ])
 
 

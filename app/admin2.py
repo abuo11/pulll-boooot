@@ -15,6 +15,7 @@ from app.botapp import bot
 from app.db import SessionLocal
 from app.jobs import broadcast
 from app.models import EmojiMap, Promo, User
+from app.services import PROOF, set_proof
 
 router = Router()
 router.message.filter(IsAdmin())
@@ -29,6 +30,7 @@ class B(StatesGroup):
     pr_uses = State()
     pr_code = State()
     em_wait = State()
+    proof_wait = State()
 
 
 # ───────── Xabar yuborish ─────────
@@ -252,3 +254,60 @@ async def dup_clear(cb: CallbackQuery):
             await s.commit()
     text, markup = await user_card(uid)
     await show(cb, text, markup)
+
+
+# ───────── Isbot kanal tugmasi ─────────
+def norm_channel(t: str):
+    t = (t or "").strip()
+    m = re.fullmatch(r"@([A-Za-z][A-Za-z0-9_]{3,})", t)
+    if m:
+        return f"https://t.me/{m.group(1)}"
+    m = re.fullmatch(r"(?:https?://)?(?:t|telegram)\.me/([A-Za-z][A-Za-z0-9_]{3,})/?", t)
+    if m:
+        return f"https://t.me/{m.group(1)}"
+    m = re.fullmatch(r"(?:https?://)?(?:t|telegram)\.me/(\+[A-Za-z0-9_-]+|joinchat/[A-Za-z0-9_-]+)/?", t)
+    if m:
+        return f"https://t.me/{m.group(1)}"
+    return None
+
+
+async def proof_view(ev):
+    url = PROOF["url"]
+    text = ("🧾 <b>Isbot kanal</b>\n\nBotda (/start) va Mini Appning bosh sahifasida «🧾 Isbot kanal» tugmasi chiqadi. "
+            "Bot kanalga hech narsa yozmaydi — tugma faqat havolani ochadi.\n\n"
+            + (f"✅ Ulangan: {esc(url)}" if url else "⚪️ Hozircha kanal ulanmagan — tugma ko'rinmaydi."))
+    rows = [[btn("✏️ Kanalni almashtirish" if url else "➕ Kanalni ulash", "adm:proofa")]]
+    if url:
+        rows.append([btn("🗑 Tugmani o'chirish", "adm:proofd")])
+    await show(ev, text, kb(rows + [BACK]))
+
+
+@router.callback_query(F.data == "adm:proof")
+async def proof_menu(cb: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await proof_view(cb)
+
+
+@router.callback_query(F.data == "adm:proofa")
+async def proof_ask(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(B.proof_wait)
+    await show(cb, "Isbot kanalini yuboring:\n• <code>@kanal_nomi</code>\n• <code>https://t.me/kanal_nomi</code>\n"
+                   "• yopiq kanal uchun taklif havolasi <code>https://t.me/+AbCd...</code>",
+               kb([[btn("⬅️ Bekor qilish", "adm:proof")]]))
+
+
+@router.message(B.proof_wait)
+async def proof_save(m: Message, state: FSMContext):
+    url = norm_channel(m.text)
+    if not url:
+        await m.answer("❌ Format noto'g'ri. @kanal_nomi yoki t.me havolasini yuboring.")
+        return
+    await set_proof(url)
+    await state.clear()
+    await m.answer(f"✅ Isbot kanal ulandi: {esc(url)}", reply_markup=kb([[btn("🧾 Isbot kanal", "adm:proof")], BACK]))
+
+
+@router.callback_query(F.data == "adm:proofd")
+async def proof_del(cb: CallbackQuery):
+    await set_proof("")
+    await proof_view(cb)

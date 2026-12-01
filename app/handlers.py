@@ -4,14 +4,16 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, W
 
 from app.config import WEBAPP_URL
 from app.db import SessionLocal
-from app.services import Err, fmt, get_or_create_user, redeem_promo
+from app.services import PROOF, Err, fmt, get_or_create_user, redeem_promo
 
 router = Router()
 
 
 def open_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="💰 Pul ishlashni davom ettirish", web_app=WebAppInfo(url=WEBAPP_URL))]])
+    rows = [[InlineKeyboardButton(text="💰 Pul ishlashni davom ettirish", web_app=WebAppInfo(url=WEBAPP_URL))]]
+    if PROOF["url"]:
+        rows.append([InlineKeyboardButton(text="🧾 Isbot kanal", url=PROOF["url"])])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 @router.message(CommandStart())
@@ -45,6 +47,23 @@ async def promo_cmd(m: Message, command: CommandObject):
             return
     await m.answer("🎉 Promokod qabul qilindi! " + (f"🎟 +{p.value} aylantirish" if p.kind == "spins" else f"💰 +{fmt(p.value)} so'm"),
                    reply_markup=open_kb())
+
+
+@router.message(Command("id"))
+async def my_id(m: Message):
+    await m.answer(f"🆔 Sizning ID: <code>{m.from_user.id}</code>")
+
+
+@router.message(Command("admin"))
+async def admin_denied(m: Message):
+    """Admin routeri faqat ADMIN_IDS dagilarga ishlaydi; boshqalarga sababini ko'rsatamiz."""
+    from app.config import ADMIN_IDS
+    text = (f"⛔ Siz admin emassiz.\n🆔 Sizning ID: <code>{m.from_user.id}</code>\n\n"
+            "Render → Environment → <code>ADMIN_IDS</code> ga shu raqamni yozing (bir nechta bo'lsa vergul bilan) "
+            "va xizmatni qayta ishga tushiring.")
+    if not ADMIN_IDS:
+        text += "\n\n⚠️ Hozir ADMIN_IDS bo'sh."
+    await m.answer(text)
 
 
 @router.message()
