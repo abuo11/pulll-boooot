@@ -218,6 +218,25 @@ async def claim_daily(s, uid: int) -> int:
     return st["daily_spins"]
 
 
+async def ensure_schema():
+    """Migratsiya ishlamagan bo'lsa ham yangi jadval/ustunlarni xavfsiz (IF NOT EXISTS) yaratadi."""
+    from sqlalchemy import text
+    from app.db import engine
+    stmts = [
+        "ALTER TABLE task_done ADD COLUMN IF NOT EXISTS bonus INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE task_done ADD COLUMN IF NOT EXISTS penalized BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE task_done ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ",
+        "UPDATE task_done SET bonus = (SELECT spins FROM tasks WHERE tasks.id = task_done.task_id) WHERE bonus = 0",
+        """CREATE TABLE IF NOT EXISTS forced_channels (
+            id SERIAL PRIMARY KEY, title VARCHAR(200) NOT NULL, chat_id VARCHAR(64) NOT NULL,
+            url VARCHAR(300) NOT NULL, is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""",
+    ]
+    async with engine.begin() as conn:
+        for q in stmts:
+            await conn.execute(text(q))
+
+
 async def member_status(bot, chat_id, uid: int):
     """True — a'zo, False — a'zo emas (chiqib ketgan/haydalgan), None — tekshirib bo'lmadi."""
     try:

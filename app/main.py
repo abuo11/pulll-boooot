@@ -12,7 +12,7 @@ from app import admin, admin2, admin3, emoji, handlers, jobs, watch
 from app.api import router as api_router
 from app.botapp import BOT_INFO, bot, dp
 from app.config import ADMIN_IDS, WEBAPP_URL, WEBHOOK_SECRET
-from app.services import seed
+from app.services import ensure_schema, seed
 
 logging.basicConfig(level=logging.INFO)
 ROOT = Path(__file__).resolve().parent.parent / "webapp"
@@ -28,6 +28,7 @@ dp.include_router(handlers.router)
 async def lifespan(app: FastAPI):
     if not WEBAPP_URL.startswith("https://"):
         raise RuntimeError("WEBAPP_URL (yoki RENDER_EXTERNAL_URL) https:// bilan boshlanishi kerak")
+    await ensure_schema()
     await seed()
     bot.session.middleware(emoji.mw)
     job = asyncio.create_task(jobs.loop())
