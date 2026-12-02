@@ -51,6 +51,20 @@ class TaskDone(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     task_id: Mapped[int] = mapped_column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"))
+    bonus: Mapped[int] = mapped_column(Integer, default=0)            # shu vazifa uchun berilgan aylantirish
+    penalized: Mapped[bool] = mapped_column(Boolean, default=False)   # kanaldan chiqib ketgani uchun jarima olingan
+    checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+
+
+class ForcedChannel(Base):
+    """Majburiy obuna kanallari: botdan foydalanish uchun hammasiga obuna bo'lish shart."""
+    __tablename__ = "forced_channels"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    chat_id: Mapped[str] = mapped_column(String(64))
+    url: Mapped[str] = mapped_column(String(300))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created()
 
 

@@ -1,4 +1,5 @@
 import calendar
+import html
 import random
 import re
 from datetime import datetime, timedelta, timezone
@@ -8,10 +9,12 @@ from sqlalchemy import case, delete, desc, func, select
 from sqlalchemy import text as sqltext
 from sqlalchemy.exc import IntegrityError
 
-from app.config import TZ_NAME
+import time
+
+from app.config import ADMIN_IDS, TZ_NAME
 from app.db import SessionLocal
 from app import emoji
-from app.models import (Promo, PromoUse, Reward, Setting, SpinLog, Task, TaskDone, User, Withdrawal)
+from app.models import (ForcedChannel, Promo, PromoUse, Reward, Setting, SpinLog, Task, TaskDone, User, Withdrawal)
 
 _rng = random.SystemRandom()
 
@@ -26,6 +29,8 @@ DEFAULTS = {
     "min_withdraw": "10000",
     "required_refs": "10",
     "ref_bonus_spins": "1",
+    "leave_mult": "1",        # kanaldan chiqib ketsa jarima = olingan_aylantirish × leave_mult + leave_extra
+    "leave_extra": "1",       # (standart: 3 ta olgan bo'lsa -4; 2x qilish uchun mult=2, extra=0 → -6)
     "withdraw_day": "30",     # oyning qaysi kuni yechish oynasi ochiladi
     "withdraw_hour": "20",    # ochilish soati (TZ_NAME vaqti bilan)
     "withdraw_hours": "6",
@@ -213,6 +218,72 @@ async def claim_daily(s, uid: int) -> int:
     return st["daily_spins"]
 
 
+async def member_status(bot, chat_id, uid: int):
+    """True — a'zo, False — a'zo emas (chiqib ketgan/haydalgan), None — tekshirib bo'lmadi."""
+    try:
+        m = await bot.get_chat_member(int(chat_id), uid)
+    except Exception:  # noqa: BLE001
+        return None
+    return m.status in ("member", "administrator", "creator") or (
+        m.status == "restricted" and bool(getattr(m, "is_member", False)))
+
+
+async def penalize_leave(s, uid: int, task_id: int):
+    """Vazifa uchun obuna bo'lib bonus olgan foydalanuvchi kanaldan chiqib ketsa jarima soladi.
+    Jarima = bonus × leave_mult + leave_extra. Aylantirish yetmasa manfiyga tushadi (qarz).
+    Har vazifa uchun bir marta. {penalty, bonus, spins, title} yoki None qaytaradi."""
+    u = (await s.execute(select(User).where(User.id == uid).with_for_update())).scalar_one_or_none()
+    td = (await s.execute(select(TaskDone).where(TaskDone.user_id == uid, TaskDone.task_id == task_id)
+                          .with_for_update())).scalar_one_or_none()
+    task = await s.get(Task, task_id)
+    if not u or not td or td.penalized or not task or not task.is_active:
+        await s.rollback()
+        return None
+    st = await get_settings(s)
+    bonus = td.bonus or task.spins
+    pen = bonus * st["leave_mult"] + st["leave_extra"]
+    td.penalized = True
+    u.spins -= pen
+    await s.commit()
+    return {"penalty": pen, "bonus": bonus, "spins": u.spins, "title": task.title}
+
+
+def leave_text(r: dict) -> str:
+    t = (f"⚠️ Siz «<b>{html.escape(r['title'])}</b>» kanalidan chiqib ketdingiz.\n"
+         f"Obuna uchun {r['bonus']} ta aylantirish olgandingiz, shuning uchun jarima: <b>−{r['penalty']} aylantirish</b>.\n"
+         f"🎟 Hozirgi aylantirishlaringiz: <b>{r['spins']}</b>")
+    if r["spins"] < 0:
+        t += "\n❗️ Aylantirishlar yetmagani uchun hisobingiz manfiyga tushdi. Vazifa bajarib yoki do'st taklif qilib to'ldiring."
+    return t
+
+
+# ───────────── Majburiy obuna ─────────────
+_gate_ok: dict = {}   # uid -> oxirgi muvaffaqiyatli tekshiruv vaqti (60 soniya keshi)
+
+
+def gate_reset():
+    _gate_ok.clear()
+
+
+async def missing_forced(s, bot, uid: int, fresh: bool = False) -> list:
+    """Foydalanuvchi obuna bo'lmagan majburiy kanallar [{id,title,url}]. Tekshirib bo'lmasa kanal o'tkazib yuboriladi."""
+    if uid in ADMIN_IDS:
+        return []
+    if not fresh and _gate_ok.get(uid, 0) > time.time() - 60:
+        return []
+    chans = (await s.execute(select(ForcedChannel).where(ForcedChannel.is_active.is_(True))
+                             .order_by(ForcedChannel.id))).scalars().all()
+    miss = []
+    for c in chans:
+        if await member_status(bot, c.chat_id, uid) is False:
+            miss.append({"id": c.id, "title": c.title, "url": c.url})
+    if not miss:
+        if len(_gate_ok) > 50000:
+            _gate_ok.clear()
+        _gate_ok[uid] = time.time()
+    return miss
+
+
 async def complete_task(s, bot, uid: int, task_id: int):
     """Obunani tekshiradi, aylantirish beradi. (berilgan_spin, referrer_id|None) qaytaradi."""
     task = await s.get(Task, task_id)
@@ -221,15 +292,12 @@ async def complete_task(s, bot, uid: int, task_id: int):
     u = await lock_user(s, uid)
     if await s.scalar(select(TaskDone.id).where(TaskDone.user_id == uid, TaskDone.task_id == task_id)):
         raise Err("Bu vazifa allaqachon bajarilgan")
-    try:
-        m = await bot.get_chat_member(int(task.chat_id), uid)
-    except Exception:
+    ok = await member_status(bot, task.chat_id, uid)
+    if ok is None:
         raise Err("Obunani tekshirib bo'lmadi. Birozdan keyin qayta urinib ko'ring.")
-    ok = m.status in ("member", "administrator", "creator") or (
-        m.status == "restricted" and getattr(m, "is_member", False))
     if not ok:
         raise Err("Siz hali kanalga obuna bo'lmagansiz")
-    s.add(TaskDone(user_id=uid, task_id=task_id))
+    s.add(TaskDone(user_id=uid, task_id=task_id, bonus=task.spins))
     u.spins += task.spins
     notify = None
     if u.referrer_id and not u.ref_valid and u.lsid and not u.dup:  # soxta (bir qurilma) referal hisoblanmaydi
@@ -302,6 +370,8 @@ def month_start():
 async def do_spin(s, uid: int):
     """(reward, user, jackpot_mi). Tartib: 1) oylik jackpot  2) kafolat (pity)  3) og'irlik bo'yicha."""
     u = await lock_user(s, uid)
+    if u.spins < 0:
+        raise Err(f"Aylantirishlaringiz manfiy ({u.spins}) — kanaldan chiqib ketgansiz. Vazifa bajarib to'ldiring.")
     if u.spins < 1:
         raise Err("Aylantirish qolmagan. Vazifa bajaring yoki do'st taklif qiling.")
     st = await get_settings(s)

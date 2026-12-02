@@ -9,13 +9,13 @@ from app.config import BOT_TOKEN
 from app.db import SessionLocal
 from app.models import SpinLog, Task, TaskDone, User, Withdrawal
 from app.security import validate_init_data
-from app.services import (PROOF, Err, active_rewards, bind_device, rating, redeem_promo, claim_daily, complete_task, create_withdrawal,
+from app.services import (PROOF, missing_forced, Err, active_rewards, bind_device, rating, redeem_promo, claim_daily, complete_task, create_withdrawal,
                           get_or_create_user, get_settings, ref_counts, today, window_state)
 
 router = APIRouter(prefix="/api")
 
 
-async def auth(request: Request) -> int:
+async def _auth(request: Request, gate: bool) -> int:
     tg = validate_init_data(request.headers.get("X-Init-Data", ""), BOT_TOKEN)
     if not tg or "id" not in tg:
         raise HTTPException(401, "Avtorizatsiya xatosi. Mini Appni bot orqali oching.")
@@ -26,7 +26,26 @@ async def auth(request: Request) -> int:
         await bind_device(s, u, request.headers.get("X-Lsid", ""), request.headers.get("X-Fp", ""), ip)
     if u.is_banned:
         raise HTTPException(403, "Hisobingiz bloklangan")
+    if gate:
+        async with SessionLocal() as s:
+            miss = await missing_forced(s, bot, u.id)
+        if miss:   # majburiy obuna bajarilmagan: frontend obuna ekranini ko'rsatadi
+            raise HTTPException(403, {"gate": miss})
     return u.id
+
+
+async def auth(request: Request) -> int:
+    return await _auth(request, True)
+
+
+async def auth_nogate(request: Request) -> int:
+    return await _auth(request, False)
+
+
+@router.get("/gate")
+async def gate_api(uid: int = Depends(auth_nogate)):
+    async with SessionLocal() as s:
+        return {"missing": await missing_forced(s, bot, uid, fresh=True)}
 
 
 def bad(e: Err):
@@ -54,7 +73,8 @@ async def me(uid: int = Depends(auth)):
                  "total_spins": u.total_spins, "total_won": u.total_won},
         "settings": {"min_withdraw": st["min_withdraw"], "required_refs": st["required_refs"],
                      "daily_available": st["daily_spins"] > 0 and u.last_daily != today(),
-                     "daily_spins": st["daily_spins"]},
+                     "daily_spins": st["daily_spins"],
+                     "leave_mult": st["leave_mult"], "leave_extra": st["leave_extra"]},
         "total_refs": total, "valid_refs": valid,
         "tasks_total": tasks_total or 0, "tasks_done": tasks_done or 0,
         "rewards": [{"id": r.id, "label": r.label, "amount": r.amount} for r in rewards],
@@ -78,8 +98,12 @@ async def daily(uid: int = Depends(auth)):
 async def tasks(uid: int = Depends(auth)):
     async with SessionLocal() as s:
         rows = (await s.execute(select(Task).where(Task.is_active.is_(True)).order_by(Task.id))).scalars().all()
-        done = set((await s.execute(select(TaskDone.task_id).where(TaskDone.user_id == uid))).scalars())
-    return [{"id": t.id, "title": t.title, "url": t.url, "spins": t.spins, "done": t.id in done} for t in rows]
+        done = {r[0]: r[1] for r in (await s.execute(
+            select(TaskDone.task_id, TaskDone.penalized).where(TaskDone.user_id == uid))).all()}
+        st = await get_settings(s)
+    return [{"id": t.id, "title": t.title, "url": t.url, "spins": t.spins, "done": t.id in done,
+             "penalized": bool(done.get(t.id)), "penalty": t.spins * st["leave_mult"] + st["leave_extra"]}
+            for t in rows]
 
 
 @router.post("/tasks/{task_id}/check")

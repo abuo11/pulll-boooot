@@ -24,7 +24,7 @@ class IsAdmin(BaseFilter):
 
 
 router = Router()
-router.message.filter(IsAdmin())
+router.message.filter(IsAdmin(), F.chat.type == "private")
 router.callback_query.filter(IsAdmin())
 
 
@@ -71,7 +71,7 @@ def menu_kb():
         [btn("🤝 Referallar", "adm:refs"), btn("⚙️ Sozlamalar", "adm:settings")],
         [btn("💸 So'rovlar", "adm:wd"), btn("📢 Xabar", "adm:bc")],
         [btn("🎟 Promokodlar", "adm:promo"), btn("🎨 Emoji", "adm:emoji")],
-        [btn("🧾 Isbot kanal", "adm:proof")],
+        [btn("🧾 Isbot kanal", "adm:proof"), btn("📌 Majburiy obuna", "adm:fc")],
     ])
 
 
@@ -423,6 +423,8 @@ SETTING_LABELS = {
     "min_withdraw": "Minimal yechish summasi (so'm)",
     "required_refs": "Kerakli faol do'stlar soni",
     "ref_bonus_spins": "Faol do'st uchun bonus aylantirish",
+    "leave_mult": "Kanaldan chiqsa jarima: olingan aylantirish × necha (1 yoki 2)",
+    "leave_extra": "Kanaldan chiqsa jarima: qo'shimcha aylantirish (+)",
     "withdraw_day": "Yechish oynasi: oyning qaysi kuni (1-31)",
     "withdraw_hour": "Yechish oynasi: ochilish soati (0-23)",
     "withdraw_hours": "Yechish oynasi: davomiyligi, soat (1-72)",

@@ -20,12 +20,33 @@ async function api(path, method = 'GET', body) {
     body: body ? JSON.stringify(body) : undefined
   });
   let j = {}; try { j = await r.json(); } catch (e) {}
+  if (r.status === 403 && j.detail && Array.isArray(j.detail.gate)) {
+    showGate(j.detail.gate);
+    const g = new Error("Avval kanallarga obuna bo'ling"); g.gate = true; throw g;
+  }
   if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : "Ma'lumot noto'g'ri yuborildi");
   return j;
 }
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function showGate(list) {
+  clearInterval(cdTimer); $('#nav').style.display = 'none';
+  const v = $('#view');
+  v.innerHTML = `<h2>📌 Obuna bo'ling</h2><p class="mute" style="margin-top:-6px">Davom etish uchun quyidagi kanallarga obuna bo'ling, so'ng «Tekshirish» ni bosing.</p>` +
+    list.map(c => `<div class="card task"><div class="row"><div class="t">${esc(c.title)}</div></div>
+      <div class="acts"><button class="btn sm" data-open="${esc(c.url)}">Kanalga o'tish</button></div></div>`).join('') +
+    `<button class="btn gold" id="gchk">✅ Tekshirish</button>`;
+  v.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openLink(b.dataset.open));
+  $('#gchk').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const r = await api('/gate');
+      if (r.missing.length) { haptic('error'); toast("Hali hammasiga obuna bo'lmagansiz"); showGate(r.missing); }
+      else { haptic('success'); $('#nav').style.display = ''; go(S.tab); }
+    } catch (err) { toast(err.message); b.disabled = false; }
+  };
 }
 async function load() { S.me = await api('/me'); }
 function openLink(url) {
@@ -59,7 +80,7 @@ function renderNav() {
 async function go(tab) {
   S.tab = tab; clearInterval(cdTimer); renderNav();
   const v = $('#view'); v.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
-  try { await load(); v.innerHTML = await VIEWS[tab](); bind(v); } catch (e) { v.innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn sm" id="retry">Qayta urinish</button></div>`; $('#retry').onclick = () => go(tab); }
+  try { await load(); v.innerHTML = await VIEWS[tab](); bind(v); } catch (e) { if (e.gate) return; v.innerHTML = `<div class="card empty">${esc(e.message)}<br><br><button class="btn sm" id="retry">Qayta urinish</button></div>`; $('#retry').onclick = () => go(tab); }
   window.scrollTo(0, 0);
 }
 function bind(v) {
@@ -97,9 +118,11 @@ const VIEWS = {
   async tasks() {
     const list = await api('/tasks');
     if (!list.length) return `<h2>Vazifalar</h2><div class="card empty">Hozircha vazifa yo'q. Keyinroq qayta kiring.</div>`;
-    return `<h2>Vazifalar</h2><p class="mute" style="margin-top:-6px">Kanalga obuna bo'ling, so'ng «Tekshirish» ni bosing.</p>` + list.map(t => `
+    return `<h2>Vazifalar</h2><p class="mute" style="margin-top:-6px">Kanalga obuna bo'ling, so'ng «Tekshirish» ni bosing.</p>
+      <div class="card" style="border-color:#e0556a"><b>⚠️ Diqqat:</b> vazifa uchun obuna bo'lib, keyin kanaldan chiqib ketsangiz, olingan aylantirishlaringiz uchun jarima olinadi (hisobingiz manfiyga tushishi mumkin).</div>` + list.map(t => `
       <div class="card task"><div class="row"><div class="t">${esc(t.title)}</div><span class="tag">+${t.spins} aylantirish</span></div>
-      ${t.done ? '<div class="done" style="margin-top:10px">✓ Bajarildi</div>' :
+      ${!t.done ? `<div class="mute" style="font-size:12px;margin-top:6px">Chiqib ketsangiz: −${t.penalty} aylantirish</div>` : ''}
+      ${t.penalized ? `<div class="warn" style="margin-top:10px">⚠️ Kanaldan chiqdingiz — jarima: −${t.penalty}</div>` : t.done ? '<div class="done" style="margin-top:10px">✓ Bajarildi</div>' :
         `<div class="acts"><button class="btn sm" data-open="${esc(t.url)}">Kanalga o'tish</button>
          <button class="btn sm gold" data-check="${t.id}">Tekshirish</button></div>`}</div>`).join('');
   },

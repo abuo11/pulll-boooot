@@ -18,7 +18,7 @@ from app.models import EmojiMap, Promo, User
 from app.services import PROOF, set_proof
 
 router = Router()
-router.message.filter(IsAdmin())
+router.message.filter(IsAdmin(), F.chat.type == "private")
 router.callback_query.filter(IsAdmin())
 _tasks = set()
 
